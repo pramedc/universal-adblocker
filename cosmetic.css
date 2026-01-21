@@ -1,0 +1,16 @@
+/* Common Ad container class names */
+.adsbygoogle,
+.ad-banner,
+div[id^="google_ads_iframe"],
+div[id^="div-gpt-ad"],
+[class^="ad-"],
+[id^="ad-"],
+[class*=" sidebar-ad "],
+[class*=" bottom-ad "],
+[class*=" top-ad "] {
+  display: none !important;
+  visibility: hidden !important;
+  height: 0 !important;
+  width: 0 !important;
+  pointer-events: none !important;
+}

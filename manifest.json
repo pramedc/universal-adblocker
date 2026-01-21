@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Universal AdBlocker",
+  "version": "2.0",
+  "description": "Fast-forwards ads on YouTube, Disney+, and Paramount+.",
+  "permissions": ["declarativeNetRequest", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "ad_blocking_rules",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.disneyplus.com/*",
+        "*://*.paramountplus.com/*"
+      ],
+      "js": ["video_skipper.js"],
+      "run_at": "document_end"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "css": ["cosmetic.css"],
+      "run_at": "document_start"
+    }
+  ],
+  "icons": {
+    "16": "icon16px.png",
+    "48": "icon48px.png",
+    "128": "icon128px.png"
+  }
+}
