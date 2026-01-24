@@ -1,116 +1,121 @@
-// --- CONFIGURATION ---
-const SITES = {
-  YOUTUBE: "youtube",
-  DISNEY: "disneyplus",
-  PARAMOUNT: "paramountplus",
+/**
+ * 1. UI ACTIONS
+ * Responsibility: Executing the physical click and finding elements.
+ */
+const SkipActions = {
+  selectors: [
+    ".ytp-ad-skip-button",
+    ".ytp-ad-skip-button-modern",
+    ".ytp-skip-ad-button",
+    ".ytp-ad-skip-button-slot",
+  ],
+
+  tryClick() {
+    for (const selector of this.selectors) {
+      const btn = document.querySelector(selector);
+      if (btn && btn.offsetParent !== null) {
+        // offsetParent check ensures button is visible
+        btn.click();
+        return true;
+      }
+    }
+    return false;
+  },
 };
 
-// Identify current site
-const hostname = window.location.hostname;
-let currentSite = "";
+/**
+ * 2. RETRY LOGIC (The "Burst-Fire" Module)
+ * Responsibility: Managing the 7-second attempt loop.
+ */
+const AttemptLoop = {
+  isRunning: false,
 
-if (hostname.includes("youtube.com")) currentSite = SITES.YOUTUBE;
-else if (hostname.includes("disneyplus.com")) currentSite = SITES.DISNEY;
-else if (hostname.includes("paramountplus.com")) currentSite = SITES.PARAMOUNT;
+  start(times, interval) {
+    if (this.isRunning) return;
+    this.isRunning = true;
 
-console.log(`Ad Skipper active for: ${currentSite}`);
+    let count = 0;
+    const loop = setInterval(() => {
+      const success = SkipActions.tryClick();
+      count++;
 
-// --- MAIN LOOP ---
-setInterval(() => {
-  switch (currentSite) {
-    case SITES.YOUTUBE:
-      handleYouTube();
-      break;
-    case SITES.DISNEY:
-      handleDisney();
-      break;
-    case SITES.PARAMOUNT:
-      handleParamount();
-      break;
+      // Stop if clicked or reached max attempts
+      if (success || count >= times) {
+        clearInterval(loop);
+        this.isRunning = false;
+        if (success)
+          console.log(`[Skipper] Button clicked on attempt ${count}`);
+      }
+    }, interval);
+  },
+};
+
+/**
+ * 3. VIDEO CONTROL
+ * Responsibility: Handling playback speed and volume.
+ */
+const VideoController = {
+  speedUp(video) {
+    if (video.playbackRate !== 16) {
+      video.muted = true;
+      video.playbackRate = 16;
+    }
+  },
+  reset(video) {
+    if (video.playbackRate > 1) {
+      video.playbackRate = 1;
+      video.muted = false;
+    }
+  },
+};
+
+/**
+ * 4. ORCHESTRATOR
+ * Responsibility: Detecting ad state and delegating tasks.
+ */
+class AdEngine {
+  constructor() {
+    this.player = document.querySelector(".html5-video-player");
   }
-}, 500);
 
-// --- HANDLERS ---
+  checkState() {
+    const video = document.querySelector("video");
+    this.player = this.player || document.querySelector(".html5-video-player");
 
-function handleYouTube() {
-  const video = document.querySelector("video");
-  const skipBtn =
-    document.querySelector(".ytp-ad-skip-button") ||
-    document.querySelector(".ytp-ad-skip-button-modern");
+    if (!video || !this.player) return;
 
-  // 1. Click skip if available
-  if (skipBtn) skipBtn.click();
+    const isAd =
+      this.player.classList.contains("ad-showing") ||
+      this.player.classList.contains("ad-interrupting");
 
-  // 2. Fast forward if ad is showing (and no skip button yet)
-  const player = document.querySelector(".html5-video-player");
-  if (player && player.classList.contains("ad-showing") && video) {
-    fastForwardVideo(video);
-    setTimeout(() => skipBtn.click(), 500);
-  }
+    if (isAd) {
+      // 1. Fast forward immediately
+      VideoController.speedUp(video);
 
-  // 3. Remove overlay banners
-  document
-    .querySelectorAll(".ytp-ad-overlay-container")
-    .forEach((el) => (el.style.display = "none"));
-}
-
-function handleDisney() {
-  // Disney+ specific selector for the ad timer/counter
-  // Note: These class names are often obfuscated, so we look for the overlay container presence
-  const adOverlay = document.querySelector(".hudson-container");
-  // Or look for specific duration text patterns if classes fail
-
-  const video = document.querySelector("video");
-
-  if (video && adOverlay) {
-    // Double check: Disney puts ads in the same video tag.
-    // Usually the timeline color changes or specific "Ad" text appears.
-    // We look for the "Ad" text in the overlay
-    if (
-      document.body.innerText.includes("Ad ") ||
-      adOverlay.innerText.includes("Ad")
-    ) {
-      fastForwardVideo(video);
+      // 2. Trigger the 7-second skip attempt loop
+      AttemptLoop.start(7, 1000);
     } else {
-      restoreVideo(video);
+      VideoController.reset(video);
     }
   }
-}
 
-function handleParamount() {
-  const video = document.querySelector("video");
-  // Paramount often uses a specific container for ads
-  const adContainer =
-    document.querySelector(".ad-player-container") ||
-    document.querySelector(".ads-overlay");
+  init() {
+    console.log("Ad Skipper Active: Burst-fire mode enabled.");
 
-  if (video && adContainer && adContainer.style.display !== "none") {
-    fastForwardVideo(video);
-  } else if (video) {
-    restoreVideo(video);
+    // Listen to video time updates and DOM changes
+    const trigger = () => this.checkState();
+    document.addEventListener("timeupdate", trigger, true);
+
+    const observer = new MutationObserver(trigger);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
   }
 }
 
-// --- UTILITIES ---
-
-function fastForwardVideo(video) {
-  if (!video) return;
-
-  // Only apply if not already applied to avoid console spam
-  if (video.playbackRate !== 16) {
-    console.log("Skipping Ad -> Speed 16x");
-    video.playbackRate = 16;
-    video.muted = true;
-  }
-}
-
-function restoreVideo(video) {
-  if (!video) return;
-
-  // Only restore if we previously messed with it
-  if (video.playbackRate === 16) {
-    console.log("Ad Over -> Restoring Speed 1x");
-    video.playbackRate = 1;
-    video.muted = false;
-  }
+// EXECUTION
+if (window.location.hostname.includes("youtube.com")) {
+  new AdEngine().init();
 }
