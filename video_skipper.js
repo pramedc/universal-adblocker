@@ -1,20 +1,20 @@
 /**
  * 1. UI ACTIONS
- * Responsibility: Executing the physical click and finding elements.
+ * Added Amazon-specific selectors for trailers and ads.
  */
 const SkipActions = {
   selectors: [
-    ".ytp-ad-skip-button",
-    ".ytp-ad-skip-button-modern",
-    ".ytp-skip-ad-button",
-    ".ytp-ad-skip-button-slot",
+    ".ytp-ad-skip-button", // YouTube
+    ".atvwebplayersdk-skiptrailer-button", // Amazon Trailers/Recaps
+    ".fu374p9", // Amazon Ad skip (frequently changes)
+    "button.adSkipButton", // Amazon General
+    ".ad-skip", // Generic
   ],
 
   tryClick() {
     for (const selector of this.selectors) {
       const btn = document.querySelector(selector);
       if (btn && btn.offsetParent !== null) {
-        // offsetParent check ensures button is visible
         btn.click();
         return true;
       }
@@ -25,21 +25,16 @@ const SkipActions = {
 
 /**
  * 2. RETRY LOGIC (The "Burst-Fire" Module)
- * Responsibility: Managing the 7-second attempt loop.
  */
 const AttemptLoop = {
   isRunning: false,
-
   start(times, interval) {
     if (this.isRunning) return;
     this.isRunning = true;
-
     let count = 0;
     const loop = setInterval(() => {
       const success = SkipActions.tryClick();
       count++;
-
-      // Stop if clicked or reached max attempts
       if (success || count >= times) {
         clearInterval(loop);
         this.isRunning = false;
@@ -52,11 +47,12 @@ const AttemptLoop = {
 
 /**
  * 3. VIDEO CONTROL
- * Responsibility: Handling playback speed and volume.
  */
 const VideoController = {
   speedUp(video) {
-    if (video.playbackRate !== 16) {
+    // Amazon sometimes caps playbackRate; 16x might trigger a pause.
+    // If it breaks, try 8.
+    if (video.playbackRate < 16) {
       video.muted = true;
       video.playbackRate = 16;
     }
@@ -71,51 +67,54 @@ const VideoController = {
 
 /**
  * 4. ORCHESTRATOR
- * Responsibility: Detecting ad state and delegating tasks.
+ * Updated to detect Amazon-specific ad containers.
  */
 class AdEngine {
-  constructor() {
-    this.player = document.querySelector(".html5-video-player");
-  }
-
   checkState() {
     const video = document.querySelector("video");
-    this.player = this.player || document.querySelector(".html5-video-player");
+    if (!video) return;
 
-    if (!video || !this.player) return;
+    // YouTube Detection
+    const ytPlayer = document.querySelector(".html5-video-player");
+    const isYTAd =
+      ytPlayer &&
+      (ytPlayer.classList.contains("ad-showing") ||
+        ytPlayer.classList.contains("ad-interrupting"));
 
-    const isAd =
-      this.player.classList.contains("ad-showing") ||
-      this.player.classList.contains("ad-interrupting");
+    // Amazon Detection
+    // Amazon usually wraps ads in a specific container or shows an 'Ad' label
+    const isAmazonAd =
+      !!document.querySelector(".atvwebplayersdk-ad-container") ||
+      !!document.querySelector(".ad-showing");
 
-    if (isAd) {
-      // 1. Fast forward immediately
+    if (isYTAd || isAmazonAd) {
       VideoController.speedUp(video);
-
-      // 2. Trigger the 7-second skip attempt loop
-      AttemptLoop.start(7, 1000);
+      AttemptLoop.start(10, 1000); // Increased attempts for Amazon's longer ads
     } else {
       VideoController.reset(video);
     }
   }
 
   init() {
-    console.log("Ad Skipper Active: Burst-fire mode enabled.");
+    console.log("Ad Skipper Active: Support for YouTube & Amazon enabled.");
 
-    // Listen to video time updates and DOM changes
     const trigger = () => this.checkState();
-    document.addEventListener("timeupdate", trigger, true);
 
+    // Amazon swaps video elements often, so we need a broad observer
     const observer = new MutationObserver(trigger);
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
     });
+
+    // Fallback for players that don't trigger DOM mutations often
+    setInterval(trigger, 1000);
   }
 }
 
 // EXECUTION
-if (window.location.hostname.includes("youtube.com")) {
+const host = window.location.hostname;
+if (host.includes("youtube.com") || host.includes("amazon.")) {
   new AdEngine().init();
 }
